@@ -1,0 +1,15 @@
+{
+  "permissions": {
+    "allow": [
+      "Skill(anthropic-skills:xlsx)",
+      "Skill(anthropic-skills:xlsx:*)",
+      "Bash(python3 -c ' *)",
+      "Bash(pip3 install *)",
+      "Bash(python3 -m streamlit run app.py --server.headless true --server.port 8501)",
+      "Bash(curl -s http://localhost:8501)",
+      "Bash(mkdir -p /Users/dastanissenov/Desktop/summer/gov_graph/.claude)",
+      "mcp__Claude_Preview__preview_start",
+      "Bash(pkill -f \"streamlit run app.py\")"
+    ]
+  }
+}
