@@ -187,6 +187,30 @@ if not results.empty:
         html_content = open(f.name, "r", encoding="utf-8").read()
     os.unlink(f.name)
 
+    click_js = """
+    network.on("click", function(params) {
+        if (params.nodes.length > 0) {
+            var nodeId = params.nodes[0];
+            var nodeData = nodes.get(nodeId);
+            var fullName = nodeData.title || nodeData.label || String(nodeId);
+            var ta = document.createElement("textarea");
+            ta.value = fullName;
+            ta.style.cssText = "position:fixed;top:0;left:0;opacity:0;";
+            document.body.appendChild(ta);
+            ta.focus(); ta.select();
+            try { document.execCommand('copy'); } catch(e) {}
+            document.body.removeChild(ta);
+            var t = document.createElement('div');
+            t.innerText = '✓ Скопировано: ' + fullName.substring(0, 60) + (fullName.length > 60 ? '...' : '');
+            t.style.cssText = 'position:fixed;bottom:16px;left:50%;transform:translateX(-50%);background:#27ae60;color:#fff;padding:10px 20px;border-radius:8px;z-index:9999;font-size:13px;max-width:85%;text-align:center;box-shadow:0 2px 8px rgba(0,0,0,0.4);';
+            document.body.appendChild(t);
+            setTimeout(function(){ t.remove(); }, 2500);
+        }
+    });
+    """
+    insert_at = html_content.rfind("</script>")
+    html_content = html_content[:insert_at] + click_js + html_content[insert_at:]
+
     components.html(html_content, height=650, scrolling=False)
 
     # Subtree table up to max_depth
