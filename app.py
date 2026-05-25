@@ -188,20 +188,22 @@ if not results.empty:
 
     components.html(html_content, height=650, scrolling=False)
 
-    # Children table
-    if children:
+    # Subtree table up to max_depth
+    subtree_nodes = get_subtree(selected_id, id_to_children, max_depth)[1:]  # skip root itself
+    if subtree_nodes:
         st.markdown("---")
-        st.subheader("Прямые дочерние организации")
-        child_data = []
-        for cid in children:
-            grandchildren = id_to_children.get(cid, [])
-            child_data.append({
-                "ID": cid,
-                "Название": id_to_name.get(cid, str(cid)),
-                "Дочерних": len(grandchildren),
+        st.subheader(f"Все дочерние организации (глубина до {max_depth})")
+        table_data = []
+        for nid, rel_depth in subtree_nodes:
+            table_data.append({
+                "ID": nid,
+                "Глубина": rel_depth,
+                "Название": id_to_name.get(nid, str(nid)),
+                "Дочерних": len(id_to_children.get(nid, [])),
             })
-        st.dataframe(pd.DataFrame(child_data).sort_values("Дочерних", ascending=False),
-                     use_container_width=True, hide_index=True)
+        tdf = pd.DataFrame(table_data).sort_values(["Глубина", "Дочерних"],
+                                                    ascending=[True, False])
+        st.dataframe(tdf, use_container_width=True, hide_index=True)
 
 else:
     if query.strip():
