@@ -57,7 +57,8 @@ def get_subtree(node_id, id_to_children, max_depth):
     return result
 
 def shorten(name, n=60):
-    return name[:n] + "…" if len(name) > n else name
+    name = str(name) if not isinstance(name, str) else name
+    return name[:n] + "..." if len(name) > n else name
 
 def build_pyvis(center_id, id_to_name, id_to_parent, id_to_children, max_depth, show_ancestors):
     net = Network(height="620px", width="100%", directed=True, bgcolor="#1a1a2e", font_color="white")
