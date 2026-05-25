@@ -150,7 +150,7 @@ with col2:
 
 results = pd.DataFrame()
 if query.strip():
-    mask = df["name_ru"].str.contains(query.strip(), case=False, na=False)
+    mask = df["name_ru"].str.contains(query.strip(), case=False, na=False, regex=False)
     if depth_filter != "Все":
         mask &= df["depth"] == int(depth_filter)
     results = df[mask].sort_values("depth")
