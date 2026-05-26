@@ -52,48 +52,65 @@ def navigate_to(nid):
 
 # ── Graph: ancestor chain + selected org + its direct children ────────────────
 def render_graph(center_id, id_to_name, id_to_parent, id_to_children):
-    net = Network(height="520px", width="100%", directed=True, bgcolor="#1a1a2e", font_color="white")
-    net.barnes_hut(spring_length=180, spring_strength=0.05, damping=0.09)
+    net = Network(height="560px", width="100%", directed=True, bgcolor="#1a1a2e", font_color="white")
 
     added_nodes, edges = set(), []
 
-    # Ancestor chain (greyed out)
+    # Ancestor chain — assign levels 0, 1, 2, ...
     ancestors = get_ancestors(center_id, id_to_parent, id_to_name)
+    center_level = len(ancestors)
+
     prev = None
-    for anc_id, anc_name in ancestors:
-        net.add_node(anc_id, label=shorten(str(anc_name), 35), title=str(anc_name),
-                     color="#555f6e", size=14, font={"size": 11})
+    for level, (anc_id, anc_name) in enumerate(ancestors):
+        net.add_node(anc_id, label=shorten(str(anc_name), 30), title=str(anc_name),
+                     color="#555f6e", size=18, font={"size": 11},
+                     level=level)
         added_nodes.add(anc_id)
         if prev is not None:
             edges.append((prev, anc_id))
         prev = anc_id
 
-    # Selected org (red, prominent)
+    # Selected org at center_level
     center_name = str(id_to_name.get(center_id) or center_id)
-    net.add_node(center_id, label=shorten(center_name, 35), title=center_name,
-                 color="#e94560", size=32, font={"size": 14, "bold": True})
+    net.add_node(center_id, label=shorten(center_name, 30), title=center_name,
+                 color="#e94560", size=28, font={"size": 13, "bold": True},
+                 level=center_level)
     added_nodes.add(center_id)
     if ancestors:
         edges.append((ancestors[-1][0], center_id))
 
-    # Direct children (orange)
+    # Direct children at center_level + 1
     for cid in id_to_children.get(center_id, []):
         cname = str(id_to_name.get(cid) or cid)
         has_children = bool(id_to_children.get(cid))
-        net.add_node(cid, label=shorten(cname, 35), title=cname,
-                     color="#f5a623", size=20 if has_children else 16,
-                     font={"size": 11})
+        net.add_node(cid, label=shorten(cname, 30), title=cname,
+                     color="#f5a623", size=22 if has_children else 16,
+                     font={"size": 11},
+                     level=center_level + 1)
         added_nodes.add(cid)
         edges.append((center_id, cid))
 
     for src, dst in edges:
         if src in added_nodes and dst in added_nodes:
-            net.add_edge(src, dst, color="#636e72", arrows="to")
+            net.add_edge(src, dst, color="#888e99", arrows="to",
+                         smooth={"type": "cubicBezier", "forceDirection": "horizontal"})
 
     net.set_options("""{
-      "physics": {"enabled": true, "barnesHut": {"springLength": 180, "damping": 0.15}},
+      "layout": {
+        "hierarchical": {
+          "enabled": true,
+          "direction": "LR",
+          "sortMethod": "directed",
+          "levelSeparation": 280,
+          "nodeSpacing": 110,
+          "treeSpacing": 180,
+          "parentCentralization": true,
+          "edgeMinimization": true
+        }
+      },
+      "physics": {"enabled": false},
       "interaction": {"hover": true, "tooltipDelay": 80},
-      "edges": {"smooth": {"type": "curvedCW", "roundness": 0.15}}
+      "edges": {"font": {"size": 0}}
     }""")
 
     click_js = """
@@ -127,7 +144,7 @@ def render_graph(center_id, id_to_name, id_to_parent, id_to_children):
 @st.cache_resource(show_spinner="Загрузка модели поиска...")
 def load_embedder():
     from sentence_transformers import SentenceTransformer
-    return SentenceTransformer("cointegrated/rubert-tiny2")
+    return SentenceTransformer("intfloat/multilingual-e5-small")
 
 @st.cache_data(show_spinner="Загрузка индекса организаций...")
 def load_embeddings():
@@ -135,9 +152,16 @@ def load_embeddings():
     ids = np.load("org_ids.npy")
     return emb, ids
 
+# Map visually-identical Latin chars → Cyrillic so mixed-alphabet queries still match
+_LAT_TO_CYR = str.maketrans("aABCcEeHKMOoPpTXxy", "аАВСсЕеНКМОоРрТХху")
+
+def normalize_query(q: str) -> str:
+    return q.translate(_LAT_TO_CYR)
+
 def semantic_search(query, embeddings, org_ids, model, top_k=3):
-    q_emb = model.encode([query], normalize_embeddings=True)
-    sims  = (embeddings @ q_emb.T).squeeze()          # dot product = cosine sim (normalized)
+    # e5 models require "query: " prefix for search queries
+    q_emb = model.encode(["query: " + query], normalize_embeddings=True)
+    sims  = (embeddings @ q_emb.T).squeeze()
     top_i = np.argsort(sims)[::-1][:top_k]
     return [(int(org_ids[i]), float(sims[i])) for i in top_i]
 
@@ -186,7 +210,7 @@ def show_org_result(nid, score_label=""):
         navigate_to(nid)
 
 if query.strip():
-    q = query.strip()
+    q = normalize_query(query.strip())
 
     # ── 1. Substring matches ──────────────────────────────────────────────
     mask = df["name_ru"].str.contains(q, case=False, na=False, regex=False)
@@ -195,7 +219,7 @@ if query.strip():
     sub_results = df[mask].sort_values("depth")
 
     # ── 2. Semantic matches ───────────────────────────────────────────────
-    sem_hits = semantic_search(q, emb_matrix, emb_ids, embedder, top_k=3)
+    sem_hits = semantic_search(q, emb_matrix, emb_ids, embedder, top_k=5)
     sem_ids  = {nid for nid, _ in sem_hits}
 
     col_left, col_right = st.columns(2)

@@ -9,22 +9,25 @@ df = df[df["path"].str.startswith("77/") | (df["id"] == 77)].copy()
 df["name_ru"] = df["name_ru"].fillna("").str.strip()
 junk = {"Удалить", "Удалить1", "удалить", "Тест", "test", "test 0404", "тест 0404", "54", "62"}
 df = df[~df["name_ru"].isin(junk)].reset_index(drop=True)
-
-print(f"Loading model...")
-model = SentenceTransformer("cointegrated/rubert-tiny2")
-
 df["name_ru"] = df["name_ru"].apply(lambda x: str(x) if not isinstance(x, str) else x)
 df = df[df["name_ru"].str.strip() != ""].reset_index(drop=True)
+
+# multilingual-e5-small: purpose-built retrieval model, requires "passage: " prefix
+print("Loading model: intfloat/multilingual-e5-small ...")
+model = SentenceTransformer("intfloat/multilingual-e5-small")
 
 names = df["name_ru"].tolist()
 ids   = df["id"].tolist()
 
-print(f"Encoding {len(names)} organizations (this takes ~2 min on CPU)...")
+# e5 models require "passage: " prefix for documents
+passages = ["passage: " + n for n in names]
+
+print(f"Encoding {len(passages)} organizations...")
 embeddings = model.encode(
-    names,
+    passages,
     batch_size=256,
     show_progress_bar=True,
-    normalize_embeddings=True,   # cosine sim = dot product after this
+    normalize_embeddings=True,
 )
 
 embeddings = embeddings.astype(np.float16)
