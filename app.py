@@ -81,8 +81,9 @@ def build_pyvis(center_id, id_to_name, id_to_parent, id_to_children, max_depth, 
     for nid, depth in subtree:
         color = depth_colors.get(depth, "#a29bfe")
         size = max(15, 35 - depth * 7)
-        label = shorten(id_to_name.get(nid, str(nid)))
-        title = id_to_name.get(nid, str(nid))
+        raw_name = id_to_name.get(nid) or str(nid)
+        title = str(raw_name)
+        label = shorten(title)
         net.add_node(nid, label=label, title=title, color=color, size=size,
                      font={"size": 12 if depth > 0 else 14})
         added_nodes.add(nid)
@@ -95,7 +96,8 @@ def build_pyvis(center_id, id_to_name, id_to_parent, id_to_children, max_depth, 
         prev = None
         for anc_id, anc_name in ancestors:
             if anc_id not in added_nodes:
-                net.add_node(anc_id, label=shorten(anc_name), title=anc_name,
+                anc_name_str = str(anc_name) if anc_name else str(anc_id)
+                net.add_node(anc_id, label=shorten(anc_name_str), title=anc_name_str,
                              color="#636e72", size=14, font={"size": 11})
                 added_nodes.add(anc_id)
             if prev is not None:
