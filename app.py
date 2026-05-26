@@ -1,5 +1,6 @@
 import streamlit as st
 import pandas as pd
+import numpy as np
 from pyvis.network import Network
 import streamlit.components.v1 as components
 import tempfile, os
@@ -122,6 +123,24 @@ def render_graph(center_id, id_to_name, id_to_parent, id_to_children):
     html = html[:insert_at] + click_js + html[insert_at:]
     components.html(html, height=540, scrolling=False)
 
+# ── Semantic search ───────────────────────────────────────────────────────────
+@st.cache_resource(show_spinner="Загрузка модели поиска...")
+def load_embedder():
+    from sentence_transformers import SentenceTransformer
+    return SentenceTransformer("cointegrated/rubert-tiny2")
+
+@st.cache_data(show_spinner="Загрузка индекса организаций...")
+def load_embeddings():
+    emb = np.load("embeddings.npy").astype(np.float32)
+    ids = np.load("org_ids.npy")
+    return emb, ids
+
+def semantic_search(query, embeddings, org_ids, model, top_k=3):
+    q_emb = model.encode([query], normalize_embeddings=True)
+    sims  = (embeddings @ q_emb.T).squeeze()          # dot product = cosine sim (normalized)
+    top_i = np.argsort(sims)[::-1][:top_k]
+    return [(int(org_ids[i]), float(sims[i])) for i in top_i]
+
 # ── Init session state ────────────────────────────────────────────────────────
 if "current_id" not in st.session_state:
     st.session_state.current_id = None
@@ -143,6 +162,13 @@ with st.sidebar:
 # ── Title ─────────────────────────────────────────────────────────────────────
 st.title("Граф государственных органов Казахстана")
 
+# ── Load embeddings & model ───────────────────────────────────────────────────
+embedder   = load_embedder()
+emb_matrix, emb_ids = load_embeddings()
+
+# Build id→row-index map for fast lookup
+id_to_emb_row = {int(eid): i for i, eid in enumerate(emb_ids)}
+
 # ── Search ────────────────────────────────────────────────────────────────────
 sc1, sc2 = st.columns([4, 1])
 with sc1:
@@ -150,27 +176,46 @@ with sc1:
 with sc2:
     depth_filter = st.selectbox("Уровень", ["Все"] + [str(i) for i in range(0, 8)])
 
+def show_org_result(nid, score_label=""):
+    name = str(id_to_name.get(nid, nid))
+    ancestors = get_ancestors(nid, id_to_parent, id_to_name)
+    path_str  = " › ".join([shorten(str(n), 30) for _, n in ancestors] + [shorten(name, 30)])
+    col_text, col_btn = st.columns([8, 1])
+    col_text.markdown(f"**{shorten(name, 80)}**{score_label}  \n`{path_str}`")
+    if col_btn.button("→", key=f"res_{nid}_{score_label}"):
+        navigate_to(nid)
+
 if query.strip():
-    mask = df["name_ru"].str.contains(query.strip(), case=False, na=False, regex=False)
+    q = query.strip()
+
+    # ── 1. Substring matches ──────────────────────────────────────────────
+    mask = df["name_ru"].str.contains(q, case=False, na=False, regex=False)
     if depth_filter != "Все":
         mask &= df["depth"] == int(depth_filter)
-    results = df[mask].sort_values("depth")
+    sub_results = df[mask].sort_values("depth")
 
-    if results.empty:
-        st.info("Ничего не найдено.")
-    else:
-        st.caption(f"Найдено: {len(results)}")
-        sel_name = st.selectbox("Выберите:", results["name_ru"].tolist(), key="org_select")
-        sel_row  = results[results["name_ru"] == sel_name].iloc[0]
-        sel_id   = int(sel_row["id"])
+    # ── 2. Semantic matches ───────────────────────────────────────────────
+    sem_hits = semantic_search(q, emb_matrix, emb_ids, embedder, top_k=3)
+    sem_ids  = {nid for nid, _ in sem_hits}
 
-        # Path from root shown immediately in search
-        ancestors = get_ancestors(sel_id, id_to_parent, id_to_name)
-        path_parts = [str(n) for _, n in ancestors] + [sel_name]
-        st.markdown("**Путь от корня:** " + " › ".join([f"`{shorten(p, 35)}`" for p in path_parts]))
+    col_left, col_right = st.columns(2)
 
-        if st.button("Открыть →", type="primary"):
-            navigate_to(sel_id)
+    with col_left:
+        st.markdown("#### 🔤 Совпадения по тексту")
+        if sub_results.empty:
+            st.info("Нет точных совпадений.")
+        else:
+            st.caption(f"{len(sub_results)} результатов")
+            for _, row in sub_results.head(10).iterrows():
+                show_org_result(int(row["id"]))
+            if len(sub_results) > 10:
+                st.caption(f"... и ещё {len(sub_results) - 10}")
+
+    with col_right:
+        st.markdown("#### 🤖 Похожие по смыслу (AI)")
+        for nid, score in sem_hits:
+            pct = f"  <span style='color:#f5a623;font-size:12px'>({score*100:.0f}% схожесть)</span>"
+            show_org_result(nid, score_label=f"  — {score*100:.0f}%")
 
 st.markdown("---")
 
